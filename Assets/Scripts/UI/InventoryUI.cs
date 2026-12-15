@@ -74,7 +74,7 @@ namespace MedievalSimulator.UI
             if (!_initialized || Keyboard.current == null) return;
             if (SceneFlowManager.IsPauseMenuOpen) return;
 
-            if (Keyboard.current.bKey.wasPressedThisFrame || Keyboard.current.iKey.wasPressedThisFrame || Keyboard.current.tabKey.wasPressedThisFrame)
+            if (Keyboard.current.bKey.wasPressedThisFrame || Keyboard.current.iKey.wasPressedThisFrame)
             {
                 ToggleInventory();
             }

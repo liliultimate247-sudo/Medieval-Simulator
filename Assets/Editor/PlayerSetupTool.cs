@@ -252,5 +252,118 @@ namespace MedievalSimulator.EditorTools
             }
             return null;
         }
+
+        [InitializeOnLoadMethod]
+        private static void AutoSetupDodgeIfNeeded()
+        {
+            const string rollFbxPath = "Assets/Character/Kachujin G Rosales@Stand To Roll.fbx";
+            const string controllerPath = "Assets/Character/PlayerAnimator.controller";
+
+            ModelImporter importer = AssetImporter.GetAtPath(rollFbxPath) as ModelImporter;
+            AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+            if (importer == null || controller == null) return;
+
+            bool needsReimport = importer.animationType != ModelImporterAnimationType.Human;
+            bool hasDodgeState = false;
+            foreach (ChildAnimatorState child in controller.layers[0].stateMachine.states)
+            {
+                if (child.state.name == "Dodge" && child.state.motion != null)
+                {
+                    hasDodgeState = true;
+                    break;
+                }
+            }
+
+            if (needsReimport || !hasDodgeState)
+            {
+                EditorApplication.delayCall += SetupDodgeAnimationAndAnimator;
+            }
+        }
+
+        [MenuItem("Medieval Simulator/Setup Dodge Animation")]
+        public static void SetupDodgeAnimationAndAnimator()
+        {
+            const string rollFbxPath = "Assets/Character/Kachujin G Rosales@Stand To Roll.fbx";
+            const string idleFbxPath = "Assets/Character/Kachujin G Rosales@Idle.fbx";
+            const string controllerPath = "Assets/Character/PlayerAnimator.controller";
+
+            ModelImporter importer = AssetImporter.GetAtPath(rollFbxPath) as ModelImporter;
+            if (importer != null && (importer.animationType != ModelImporterAnimationType.Human || importer.avatarSetup != ModelImporterAvatarSetup.CopyFromOther))
+            {
+                importer.animationType = ModelImporterAnimationType.Human;
+                Avatar playerAvatar = AssetDatabase.LoadAssetAtPath<Avatar>(idleFbxPath);
+                if (playerAvatar != null)
+                {
+                    importer.avatarSetup = ModelImporterAvatarSetup.CopyFromOther;
+                    importer.sourceAvatar = playerAvatar;
+                }
+                importer.SaveAndReimport();
+            }
+
+            AnimationClip rollClip = LoadAnimationClipFromFbx(rollFbxPath);
+            if (rollClip == null)
+            {
+                Debug.LogError("[Medieval Simulator] Could not find AnimationClip in " + rollFbxPath);
+                return;
+            }
+
+            AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(controllerPath);
+            if (controller == null)
+            {
+                Debug.LogError("[Medieval Simulator] Could not find AnimatorController at " + controllerPath);
+                return;
+            }
+
+            bool hasDodgeParam = false;
+            foreach (AnimatorControllerParameter param in controller.parameters)
+            {
+                if (param.name == "Dodge")
+                {
+                    hasDodgeParam = true;
+                    break;
+                }
+            }
+            if (!hasDodgeParam)
+            {
+                controller.AddParameter("Dodge", AnimatorControllerParameterType.Trigger);
+            }
+
+            AnimatorStateMachine sm = controller.layers[0].stateMachine;
+            AnimatorState dodgeState = null;
+            AnimatorState idleState = null;
+            foreach (ChildAnimatorState child in sm.states)
+            {
+                if (child.state.name == "Dodge") dodgeState = child.state;
+                if (child.state.name == "Idle") idleState = child.state;
+            }
+
+            if (dodgeState == null)
+            {
+                dodgeState = sm.AddState("Dodge");
+                dodgeState.motion = rollClip;
+
+                AnimatorStateTransition anyToDodge = sm.AddAnyStateTransition(dodgeState);
+                anyToDodge.AddCondition(AnimatorConditionMode.If, 0f, "Dodge");
+                anyToDodge.hasExitTime = false;
+                anyToDodge.duration = 0.08f;
+                anyToDodge.canTransitionToSelf = false;
+
+                if (idleState != null)
+                {
+                    AnimatorStateTransition dodgeToIdle = dodgeState.AddTransition(idleState);
+                    dodgeToIdle.hasExitTime = true;
+                    dodgeToIdle.exitTime = 0.85f;
+                    dodgeToIdle.duration = 0.12f;
+                }
+            }
+            else
+            {
+                dodgeState.motion = rollClip;
+            }
+
+            EditorUtility.SetDirty(controller);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Medieval Simulator] Dodge animation and PlayerAnimator configured successfully.");
+        }
     }
 }

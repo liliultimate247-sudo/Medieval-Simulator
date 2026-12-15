@@ -13,7 +13,7 @@ namespace MedievalSimulator.EditorTools
     /// </summary>
     public static class FantasyForestBuilder
     {
-        private const string EnvRoot = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs";
+        private const string EnvRoot = "Assets/Enviroment/Polytope Studio/Lowpoly_Environments/Prefabs";
         private const string MonsterPrefabPath = "Assets/Monsters/Warrok/WarrokMonster.prefab";
         private const string MainGamePath = "Assets/Scenes/MainGame.unity";
 

@@ -59,8 +59,16 @@ namespace MedievalSimulator.UI
             }
 
             Time.timeScale = 1f;
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
+            if (!InventoryUI.IsInventoryOpen && !WorldMapUI.IsWorldMapOpen)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+            }
+            else
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
         }
 
         public static void LoadDeathScreen()

@@ -33,7 +33,9 @@ namespace MedievalSimulator.Player
         private ThirdPersonPlayerController _controller;
         private CharacterController _characterController;
         private bool _isDead;
+        private bool _isInvulnerable;
         private float _lastStaminaUseTime = -10f;
+        private float _lastInsufficientStaminaTime = -10f;
         private float _deathTime;
         private Transform _hipsBone;
         private static readonly int DieHash = Animator.StringToHash("Die");
@@ -45,6 +47,23 @@ namespace MedievalSimulator.Player
         public float MaxStamina => maxStamina;
         public float CurrentStamina => currentStamina;
         public bool IsDead => _isDead;
+        public bool IsInvulnerable => _isInvulnerable;
+        public float LastInsufficientStaminaTime => _lastInsufficientStaminaTime;
+
+        public void SetInvulnerable(bool invulnerable)
+        {
+            _isInvulnerable = invulnerable;
+        }
+
+        public bool HasEnoughStamina(float amount)
+        {
+            return !_isDead && currentStamina >= amount;
+        }
+
+        public void NotifyInsufficientStamina()
+        {
+            _lastInsufficientStaminaTime = Time.time;
+        }
 
         private void Awake()
         {
@@ -102,7 +121,7 @@ namespace MedievalSimulator.Player
 
         public void TakeDamage(float amount)
         {
-            if (_isDead || amount <= 0f) return;
+            if (_isDead || _isInvulnerable || amount <= 0f) return;
 
             currentHealth = Mathf.Max(0f, currentHealth - amount);
             if (currentHealth <= 0f)

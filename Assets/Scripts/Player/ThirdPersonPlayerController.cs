@@ -40,6 +40,21 @@ namespace MedievalSimulator.Player
         [SerializeField] private float attackRange = 2.6f;
         [SerializeField] private float attackHitDelay = 0.25f;
 
+        [Header("Dodge / Roll")]
+        [SerializeField] private Key dodgeKey = Key.LeftAlt;
+        [SerializeField] private float dodgeDuration = 0.65f;
+        [SerializeField] private float dodgeSpeed = 10.5f;
+        [SerializeField] private float dodgeAnimationSpeed = 1.4f;
+        [SerializeField] private float dodgeCooldown = 0.85f;
+        [SerializeField] private float dodgeStaminaCost = 30f;
+        [SerializeField] private float dodgeIFrameDuration = 0.42f;
+
+        [Header("Lock-On")]
+        [SerializeField] private Key lockOnKey = Key.Tab;
+        [SerializeField] private Key switchTargetKey = Key.Q;
+        [SerializeField] private float lockOnRange = 22f;
+        [SerializeField] private float lockOnCameraTurnSpeed = 8f;
+
         [Header("Map Bounds")]
         [SerializeField] private float mapEdgeMargin = 2f;
 
@@ -50,6 +65,11 @@ namespace MedievalSimulator.Player
         private float _nextAttackTime;
         private float _attackLockEndTime;
         private bool _isDead;
+        private bool _isDodging;
+        private float _dodgeEndTime;
+        private float _nextDodgeTime;
+        private Vector3 _dodgeDirection;
+        private MonsterController _lockedTarget;
         private bool _isSprinting;
         private bool _isSprintLeaping;
         private Vector3 _airLeapVelocity;
@@ -58,13 +78,27 @@ namespace MedievalSimulator.Player
         private static readonly int IsRunningHash = Animator.StringToHash("IsRunning");
         private static readonly int JumpHash = Animator.StringToHash("Jump");
         private static readonly int AttackHash = Animator.StringToHash("Attack");
+        private static readonly int DodgeHash = Animator.StringToHash("Dodge");
 
         public bool IsSprinting => _isSprinting;
+        public bool IsDodging => _isDodging;
+        public MonsterController LockedTarget => _lockedTarget;
+        public bool IsLockedOn => _lockedTarget != null && !_lockedTarget.IsDead;
 
         public void SetDead(bool dead)
         {
             _isDead = dead;
             _isSprinting = false;
+            _isDodging = false;
+            _lockedTarget = null;
+            if (_animator != null)
+            {
+                _animator.speed = 1f;
+            }
+            if (_playerHealth != null)
+            {
+                _playerHealth.SetInvulnerable(false);
+            }
             if (dead)
             {
                 Cursor.lockState = CursorLockMode.None;
@@ -72,10 +106,23 @@ namespace MedievalSimulator.Player
             }
         }
 
+        private void OnDisable()
+        {
+            _isDodging = false;
+            if (_animator != null)
+            {
+                _animator.speed = 1f;
+            }
+        }
+
         private void Awake()
         {
             _controller = GetComponent<CharacterController>();
             _animator = GetComponentInChildren<Animator>();
+            if (_animator != null)
+            {
+                _animator.applyRootMotion = false;
+            }
             _playerHealth = GetComponent<PlayerHealth>();
             _yaw = transform.eulerAngles.y;
             if (cameraTransform == null && Camera.main != null)
@@ -125,11 +172,61 @@ namespace MedievalSimulator.Player
 
             bool isAttackLocked = Time.time < _attackLockEndTime;
 
+            UpdateLockOnInputAndValidation();
+
+            if (_isDodging)
+            {
+                if (Time.time >= _dodgeEndTime)
+                {
+                    _isDodging = false;
+                    if (_animator != null)
+                    {
+                        _animator.speed = 1f;
+                    }
+                }
+                else
+                {
+                    Vector3 dodgeMove = ClampHorizontalMoveToTerrain(_dodgeDirection * (dodgeSpeed * Time.deltaTime));
+                    _controller.Move(dodgeMove);
+
+                    if (_controller.isGrounded && _velocity.y < 0f)
+                    {
+                        _velocity.y = -2f;
+                    }
+                    _velocity.y += gravity * Time.deltaTime;
+                    _controller.Move(_velocity * Time.deltaTime);
+
+                    if (_animator != null)
+                    {
+                        _animator.SetBool(IsRunningHash, false);
+                        _animator.speed = dodgeAnimationSpeed;
+                    }
+                    return;
+                }
+            }
+
             Vector2 input = isAttackLocked ? Vector2.zero : ReadMovementInput();
             Vector3 inputDir = new Vector3(input.x, 0f, input.y);
             Vector3 moveDir = inputDir.sqrMagnitude > 0.01f
                 ? (Quaternion.Euler(0f, _yaw, 0f) * inputDir).normalized
                 : Vector3.zero;
+
+            if (_controller.isGrounded && !isAttackLocked && Keyboard.current != null && Keyboard.current[dodgeKey].wasPressedThisFrame && Time.time >= _nextDodgeTime)
+            {
+                if (_playerHealth == null || _playerHealth.HasEnoughStamina(dodgeStaminaCost))
+                {
+                    if (_playerHealth != null)
+                    {
+                        _playerHealth.ConsumeStamina(dodgeStaminaCost);
+                    }
+                    StartDodge(moveDir);
+                    return;
+                }
+                else
+                {
+                    _playerHealth.NotifyInsufficientStamina();
+                }
+            }
 
             bool wantsSprint = !isAttackLocked
                 && moveDir.sqrMagnitude > 0.01f
@@ -150,6 +247,16 @@ namespace MedievalSimulator.Player
             {
                 Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
+            }
+            else if (IsLockedOn)
+            {
+                Vector3 toLocked = _lockedTarget.transform.position - transform.position;
+                toLocked.y = 0f;
+                if (toLocked.sqrMagnitude > 0.01f)
+                {
+                    Quaternion targetRot = Quaternion.LookRotation(toLocked.normalized, Vector3.up);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, rotationSpeed * Time.deltaTime);
+                }
             }
 
             if (_controller.isGrounded && _velocity.y < 0f)
@@ -217,6 +324,17 @@ namespace MedievalSimulator.Player
         {
             if (cameraTransform == null) return;
 
+            if (IsLockedOn && !_isDead)
+            {
+                Vector3 toTarget = _lockedTarget.transform.position - transform.position;
+                toTarget.y = 0f;
+                if (toTarget.sqrMagnitude > 0.01f)
+                {
+                    float targetYaw = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
+                    _yaw = Mathf.LerpAngle(_yaw, targetYaw, lockOnCameraTurnSpeed * Time.deltaTime);
+                }
+            }
+
             Quaternion camRotation = Quaternion.Euler(_pitch, _yaw, 0f);
             Vector3 pivot = transform.position + Vector3.up * cameraPivotHeight;
             Vector3 desiredPos = pivot - (camRotation * Vector3.forward) * cameraDistance;
@@ -259,14 +377,126 @@ namespace MedievalSimulator.Player
 
             Vector3 hitCenter = transform.position + transform.forward * 1.15f + Vector3.up * 1.0f;
             Collider[] hits = Physics.OverlapSphere(hitCenter, attackRange * 0.7f);
+            var hitMonsters = new System.Collections.Generic.HashSet<MonsterController>();
+            Vector3 eyeOrigin = transform.position + Vector3.up * 1.1f;
             foreach (Collider hit in hits)
             {
                 MonsterController monster = hit.GetComponentInParent<MonsterController>();
-                if (monster != null && !monster.IsDead)
+                if (monster != null && !monster.IsDead && hitMonsters.Add(monster))
                 {
-                    monster.TakeDamage(attackDamage);
+                    Vector3 targetPoint = hit.bounds.center;
+                    if (!IsBlockedByObstacle(eyeOrigin, targetPoint, monster.transform))
+                    {
+                        monster.TakeDamage(attackDamage);
+                    }
                 }
             }
+        }
+
+        private void StartDodge(Vector3 moveDir)
+        {
+            _isDodging = true;
+            _isSprinting = false;
+            _dodgeEndTime = Time.time + dodgeDuration;
+            _nextDodgeTime = Time.time + dodgeCooldown;
+            _dodgeDirection = moveDir.sqrMagnitude > 0.01f ? moveDir.normalized : transform.forward;
+            transform.rotation = Quaternion.LookRotation(_dodgeDirection, Vector3.up);
+
+            if (_animator != null)
+            {
+                _animator.ResetTrigger(AttackHash);
+                _animator.speed = dodgeAnimationSpeed;
+                _animator.SetTrigger(DodgeHash);
+            }
+
+            StartCoroutine(DodgeIFrameRoutine());
+        }
+
+        private IEnumerator DodgeIFrameRoutine()
+        {
+            if (_playerHealth == null || dodgeIFrameDuration <= 0f) yield break;
+            _playerHealth.SetInvulnerable(true);
+            yield return new WaitForSeconds(dodgeIFrameDuration);
+            _playerHealth.SetInvulnerable(false);
+        }
+
+        private void UpdateLockOnInputAndValidation()
+        {
+            if (_lockedTarget != null)
+            {
+                float maxDist = lockOnRange * 1.25f;
+                if (_lockedTarget.IsDead || !_lockedTarget.gameObject.activeInHierarchy ||
+                    (_lockedTarget.transform.position - transform.position).sqrMagnitude > maxDist * maxDist)
+                {
+                    _lockedTarget = null;
+                }
+            }
+
+            if (Keyboard.current == null) return;
+
+            if (Keyboard.current[lockOnKey].wasPressedThisFrame)
+            {
+                if (IsLockedOn)
+                {
+                    _lockedTarget = null;
+                }
+                else
+                {
+                    _lockedTarget = FindBestLockOnTarget(null);
+                }
+            }
+            else if (IsLockedOn && Keyboard.current[switchTargetKey].wasPressedThisFrame)
+            {
+                MonsterController next = FindBestLockOnTarget(_lockedTarget);
+                if (next != null)
+                {
+                    _lockedTarget = next;
+                }
+            }
+        }
+
+        private MonsterController FindBestLockOnTarget(MonsterController exclude)
+        {
+            MonsterController[] monsters = FindObjectsByType<MonsterController>(FindObjectsSortMode.None);
+            MonsterController best = null;
+            float bestSqrDist = lockOnRange * lockOnRange;
+            Vector3 eyeOrigin = transform.position + Vector3.up * 1.4f;
+
+            foreach (MonsterController monster in monsters)
+            {
+                if (monster == null || monster == exclude || monster.IsDead || !monster.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                float sqrDist = (monster.transform.position - transform.position).sqrMagnitude;
+                if (sqrDist > bestSqrDist) continue;
+
+                Vector3 targetPoint = monster.transform.position + Vector3.up * 1.2f;
+                if (IsBlockedByObstacle(eyeOrigin, targetPoint, monster.transform)) continue;
+
+                bestSqrDist = sqrDist;
+                best = monster;
+            }
+
+            return best;
+        }
+
+        private bool IsBlockedByObstacle(Vector3 origin, Vector3 targetPoint, Transform targetRoot)
+        {
+            Vector3 dir = targetPoint - origin;
+            float dist = dir.magnitude;
+            if (dist <= 0.1f) return false;
+
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir / dist, dist, ~0, QueryTriggerInteraction.Ignore);
+            foreach (RaycastHit hit in hits)
+            {
+                Transform t = hit.transform;
+                if (t == transform || t.IsChildOf(transform)) continue;
+                if (targetRoot != null && (t == targetRoot || t.IsChildOf(targetRoot))) continue;
+                return true;
+            }
+            return false;
         }
 
         private Vector3 ClampHorizontalMoveToTerrain(Vector3 horizontalMove)

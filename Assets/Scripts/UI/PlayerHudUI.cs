@@ -47,8 +47,55 @@ namespace MedievalSimulator.UI
         private Text _goldValueText;
         private RectTransform _goldBadgeRect;
         private float _goldPunchScale = 1f;
+        private RectTransform _lockOnReticleRect;
+        private Image _lockOnReticleImage;
+        private Color _staminaDefaultColor = new Color(0.24f, 0.82f, 0.42f, 1f);
 
         public static int CurrentGold => _goldCount;
+
+        private void EnsureLockOnReticleExists()
+        {
+            if (_lockOnReticleRect != null) return;
+
+            GameObject reticleObj = new GameObject("LockOnReticle");
+            reticleObj.transform.SetParent(transform, false);
+            _lockOnReticleRect = reticleObj.AddComponent<RectTransform>();
+            _lockOnReticleRect.sizeDelta = new Vector2(26f, 26f);
+
+            _lockOnReticleImage = reticleObj.AddComponent<Image>();
+            _lockOnReticleImage.color = new Color(0.96f, 0.78f, 0.28f, 0.92f);
+            _lockOnReticleImage.raycastTarget = false;
+            reticleObj.SetActive(false);
+        }
+
+        private void UpdateLockOnReticle()
+        {
+            if (_lockOnReticleRect == null) return;
+
+            if (playerController == null || !playerController.IsLockedOn || Camera.main == null)
+            {
+                if (_lockOnReticleRect.gameObject.activeSelf)
+                {
+                    _lockOnReticleRect.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            Vector3 worldPos = playerController.LockedTarget.transform.position + Vector3.up * 1.4f;
+            Vector3 screenPos = Camera.main.WorldToScreenPoint(worldPos);
+            if (screenPos.z <= 0f)
+            {
+                _lockOnReticleRect.gameObject.SetActive(false);
+                return;
+            }
+
+            if (!_lockOnReticleRect.gameObject.activeSelf)
+            {
+                _lockOnReticleRect.gameObject.SetActive(true);
+            }
+            _lockOnReticleRect.position = new Vector3(screenPos.x, screenPos.y, 0f);
+            _lockOnReticleRect.Rotate(0f, 0f, 90f * Time.deltaTime);
+        }
 
         public static void AddGold(int amount)
         {
@@ -70,6 +117,7 @@ namespace MedievalSimulator.UI
             EnsureInventoryExists();
             EnsureWorldMapExists();
             EnsureGoldHudExists();
+            EnsureLockOnReticleExists();
             SyncImmediately();
         }
 
@@ -183,6 +231,16 @@ namespace MedievalSimulator.UI
             {
                 manaValueText.text = $"{Mathf.CeilToInt(playerHealth.CurrentMana)} / {Mathf.CeilToInt(playerHealth.MaxMana)}";
             }
+
+            if (staminaFillImage != null)
+            {
+                bool insufficientFlash = Time.time - playerHealth.LastInsufficientStaminaTime < 0.35f;
+                staminaFillImage.color = insufficientFlash
+                    ? new Color(0.95f, 0.22f, 0.22f, 1f)
+                    : _staminaDefaultColor;
+            }
+
+            UpdateLockOnReticle();
 
             UpdateStaminaArc();
             UpdateGoldPunchAnimation();

@@ -226,11 +226,11 @@ namespace MedievalSimulator.EditorTools
 
             // Place Polytope Studio trees, rocks, shrubs, mushrooms, and village structures in the background
             Random.InitState(404);
-            ScatterMenuProps("Assets/Polytope Studio/Lowpoly_Environments/Prefabs/Trees", dioramaRoot.transform, "MenuTrees", 48, 8f, 38f, 0.9f, 1.6f);
-            ScatterMenuProps("Assets/Polytope Studio/Lowpoly_Environments/Prefabs/Rocks", dioramaRoot.transform, "MenuRocks", 18, 6f, 30f, 0.8f, 1.5f);
-            ScatterMenuProps("Assets/Polytope Studio/Lowpoly_Environments/Prefabs/Shrubs", dioramaRoot.transform, "MenuShrubs", 26, 4.5f, 22f, 0.85f, 1.3f);
-            ScatterMenuProps("Assets/Polytope Studio/Lowpoly_Environments/Prefabs/Mushrooms", dioramaRoot.transform, "MenuMushrooms", 18, 3.5f, 14f, 0.8f, 1.3f);
-            ScatterMenuProps("Assets/Polytope Studio/Lowpoly_Village/Prefabs", dioramaRoot.transform, "MenuVillage", 5, 14f, 26f, 0.95f, 1.05f);
+            ScatterMenuProps("Assets/Enviroment/Polytope Studio/Lowpoly_Environments/Prefabs/Trees", dioramaRoot.transform, "MenuTrees", 48, 8f, 38f, 0.9f, 1.6f);
+            ScatterMenuProps("Assets/Enviroment/Polytope Studio/Lowpoly_Environments/Prefabs/Rocks", dioramaRoot.transform, "MenuRocks", 18, 6f, 30f, 0.8f, 1.5f);
+            ScatterMenuProps("Assets/Enviroment/Polytope Studio/Lowpoly_Environments/Prefabs/Shrubs", dioramaRoot.transform, "MenuShrubs", 26, 4.5f, 22f, 0.85f, 1.3f);
+            ScatterMenuProps("Assets/Enviroment/Polytope Studio/Lowpoly_Environments/Prefabs/Mushrooms", dioramaRoot.transform, "MenuMushrooms", 18, 3.5f, 14f, 0.8f, 1.3f);
+            ScatterMenuProps("Assets/Enviroment/Polytope Studio/Lowpoly_Village/Prefabs", dioramaRoot.transform, "MenuVillage", 5, 14f, 26f, 0.95f, 1.05f);
 
             // Position Main Camera with gentle cinematic sway
             if (Camera.main != null)
