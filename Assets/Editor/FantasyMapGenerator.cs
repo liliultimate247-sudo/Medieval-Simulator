@@ -70,13 +70,10 @@ namespace MedievalSimulator.EditorTools
 
             SetupDarkFantasyLighting();
             Terrain terrain = CreateOpenWorldTerrain();
-            PlaceWater();
-            PlaceBridges(terrain);
             PlaceCentralCapital(terrain);
             PlaceOutskirtsVillages(terrain);
             PlaceForgottenDungeon(terrain);
             PlaceAncientForest(terrain);
-            PlaceRiverAndLakeDecor(terrain);
             PlaceEnvironmentDetails(terrain);
 
             if (Camera.main != null)
@@ -98,6 +95,110 @@ namespace MedievalSimulator.EditorTools
             TerrainGroundingTool.FixBridgeObstaclesAndCollidersMenu();
 
             Debug.Log("[Medieval Simulator] Generated 520x65x520 Open World Dark Fantasy map (Phases 1-10).");
+        }
+
+        [MenuItem("Medieval Simulator/Remove River & Bridges")]
+        public static void RemoveRiverAndBridgesMenu()
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainGamePath, OpenSceneMode.Single);
+
+            string[] toRemove = { "FantasyWaterSurface", "RiverBridges", "FantasyWaterfrontDecor" };
+            foreach (string objName in toRemove)
+            {
+                GameObject go = GameObject.Find(objName);
+                if (go != null) Object.DestroyImmediate(go);
+            }
+
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain != null && terrain.terrainData != null)
+            {
+                TerrainData data = terrain.terrainData;
+                int res = data.heightmapResolution;
+                float[,] heights = data.GetHeights(0, 0, res, res);
+                float minPlain = PlainNorm;
+
+                for (int y = 0; y < res; y++)
+                {
+                    for (int x = 0; x < res; x++)
+                    {
+                        float nx = (float)x / (res - 1);
+                        float ny = (float)y / (res - 1);
+                        if (GetRiverDistance(nx, ny) < 0.055f && heights[y, x] < minPlain)
+                        {
+                            heights[y, x] = minPlain;
+                        }
+                    }
+                }
+                data.SetHeights(0, 0, heights);
+                EditorUtility.SetDirty(data);
+            }
+
+            EditorSceneManager.SaveScene(scene, MainGamePath);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Medieval Simulator] Removed river, water surface, and bridges from MainGame.unity.");
+        }
+
+        [MenuItem("Medieval Simulator/Add Grass Details to Map")]
+        public static void AddGrassDetailsToMap()
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainGamePath, OpenSceneMode.Single);
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain == null)
+            {
+                Debug.LogError("[Medieval Simulator] No active Terrain found in MainGame.unity.");
+                return;
+            }
+
+            GameObject existing = GameObject.Find("MapGrassDetails");
+            if (existing != null) Object.DestroyImmediate(existing);
+
+            List<GameObject> grassPrefabs = LoadPrefabs(EnvRoot + "/Plants");
+            GameObject g1 = AssetDatabase.LoadAssetAtPath<GameObject>(HelpersRoot + "/PT_Grass_02_v1.prefab");
+            GameObject g2 = AssetDatabase.LoadAssetAtPath<GameObject>(HelpersRoot + "/PT_Grass_02_v2.prefab");
+            GameObject hg = AssetDatabase.LoadAssetAtPath<GameObject>(HelpersRoot + "/PT_High_Grass_02_v1.prefab");
+            if (g1 != null) grassPrefabs.Add(g1);
+            if (g2 != null) grassPrefabs.Add(g2);
+            if (hg != null) grassPrefabs.Add(hg);
+
+            GameObject grassRoot = new GameObject("MapGrassDetails");
+            Random.InitState(909);
+            ScatterInBounds(grassPrefabs, grassRoot.transform, "GrassTufts", terrain, 800, 14f, MapSize - 14f, 14f, MapSize - 14f, WaterLevel + 0.25f, 0.9f, 1.55f);
+
+            EditorSceneManager.SaveScene(scene, MainGamePath);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Medieval Simulator] Added 800 3D grass details across MainGame.unity.");
+        }
+
+        [MenuItem("Medieval Simulator/Make Terrain Green")]
+        public static void MakeTerrainGreen()
+        {
+            Scene scene = EditorSceneManager.OpenScene(MainGamePath, OpenSceneMode.Single);
+            Terrain terrain = Terrain.activeTerrain;
+            if (terrain == null || terrain.terrainData == null)
+            {
+                Debug.LogError("[Medieval Simulator] No active Terrain found in MainGame.unity.");
+                return;
+            }
+
+            TerrainData data = terrain.terrainData;
+            TerrainLayer greenGrass = GetOrCreateFallbackGrassLayer();
+            data.terrainLayers = new[] { greenGrass };
+
+            int alphaRes = data.alphamapResolution;
+            float[,,] splatmap = new float[alphaRes, alphaRes, 1];
+            for (int y = 0; y < alphaRes; y++)
+            {
+                for (int x = 0; x < alphaRes; x++)
+                {
+                    splatmap[x, y, 0] = 1f;
+                }
+            }
+            data.SetAlphamaps(0, 0, splatmap);
+
+            EditorUtility.SetDirty(data);
+            EditorSceneManager.SaveScene(scene, MainGamePath);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[Medieval Simulator] Painted entire Terrain green.");
         }
 
         [MenuItem("Medieval Simulator/Rebuild Royal Castle City")]
@@ -194,11 +295,12 @@ namespace MedievalSimulator.EditorTools
                         }
                     }
 
-                    // Outskirts Villages flat pads
-                    h = FlattenPad(h, nx, ny, SpawnNormalized, 0.055f, PlainNorm);
-                    h = FlattenPad(h, nx, ny, VillageSouthNorm, 0.065f, PlainNorm);
-                    h = FlattenPad(h, nx, ny, VillageWestNorm, 0.065f, PlainNorm + 0.02f);
-                    h = FlattenPad(h, nx, ny, VillageSouthEastNorm, 0.065f, PlainNorm);
+                    // Outskirts Villages & Spawn flat pads (matched to surrounding meadow height ~0.30f so no crater/bowl forms)
+                    float meadowLevel = PlainNorm + 0.08f;
+                    h = FlattenPad(h, nx, ny, SpawnNormalized, 0.10f, meadowLevel);
+                    h = FlattenPad(h, nx, ny, VillageSouthNorm, 0.11f, meadowLevel);
+                    h = FlattenPad(h, nx, ny, VillageWestNorm, 0.09f, meadowLevel + 0.01f);
+                    h = FlattenPad(h, nx, ny, VillageSouthEastNorm, 0.09f, meadowLevel);
 
                     // Forgotten Dungeon valley nestled in NE Mountains
                     h = FlattenPad(h, nx, ny, DungeonNormPos, 0.075f, DungeonNorm);
@@ -206,51 +308,13 @@ namespace MedievalSimulator.EditorTools
                     // Forest Boss Clearing
                     h = FlattenPad(h, nx, ny, ForestBossClearingNorm, 0.045f, PlainNorm + 0.01f);
 
-                    // Phase 2: River System & Lakes (gentle banks, riverbed below WaterLevel = 11.5m -> 0.177f)
-                    float riverDist = GetRiverDistance(nx, ny);
-                    if (riverDist < 0.052f)
-                    {
-                        float bankT = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((riverDist - 0.015f) / 0.037f));
-                        h = Mathf.Lerp(PlainNorm, h, bankT);
-
-                        if (riverDist < 0.017f)
-                        {
-                            float bedT = Mathf.SmoothStep(0f, 1f, riverDist / 0.017f);
-                            h = Mathf.Lerp(0.130f, PlainNorm, bedT); // 0.130 * 65 = 8.45m (< 11.5m)
-                        }
-                    }
-
-                    h = CarveLake(h, nx, ny, NorthLakeNorm, 0.080f, 0.125f);
-                    h = CarveLake(h, nx, ny, ForestPondNorm, 0.048f, 0.130f);
-
                     heights[y, x] = Mathf.Clamp01(h);
                 }
             }
 
             data.SetHeights(0, 0, heights);
 
-            TerrainLayer grassLayer = AssetDatabase.LoadAssetAtPath<TerrainLayer>(HelpersRoot + "/Ground_Layer_01.terrainlayer");
-            TerrainLayer dirtLayer = AssetDatabase.LoadAssetAtPath<TerrainLayer>(HelpersRoot + "/Ground_Layer_02.terrainlayer");
-            TerrainLayer rockLayer = GetOrCreateMountainRockLayer();
-
-            if (grassLayer != null && dirtLayer != null && rockLayer != null)
-            {
-                data.terrainLayers = new[] { grassLayer, dirtLayer, rockLayer };
-                PaintTerrainSplatmap(data);
-            }
-            else if (grassLayer != null && dirtLayer != null)
-            {
-                data.terrainLayers = new[] { grassLayer, dirtLayer };
-                PaintTerrainSplatmap(data);
-            }
-            else if (grassLayer != null)
-            {
-                data.terrainLayers = new[] { grassLayer };
-            }
-            else
-            {
-                data.terrainLayers = new[] { GetOrCreateFallbackGrassLayer() };
-            }
+            data.terrainLayers = new[] { GetOrCreateFallbackGrassLayer() };
 
             AssetDatabase.CreateAsset(data, "Assets/Scenes/MainGameTerrain.asset");
             GameObject terrainObj = Terrain.CreateTerrainGameObject(data);
@@ -411,16 +475,34 @@ namespace MedievalSimulator.EditorTools
                 float hB = terrain.SampleHeight(bankB) + terrain.transform.position.y;
                 float bankY = Mathf.Min(hA, hB);
 
-                bridge.transform.position = new Vector3(centerWorld.x, bankY - 0.58f, centerWorld.z);
+                bridge.transform.position = new Vector3(centerWorld.x, bankY - 0.72f, centerWorld.z);
                 bridge.transform.rotation = alignRot;
                 bridge.transform.localScale = lengthAlongX
-                    ? new Vector3(2.9f, 1.15f, 1.7f)
-                    : new Vector3(1.7f, 1.15f, 2.9f);
+                    ? new Vector3(3.2f, 1.0f, 1.85f)
+                    : new Vector3(1.85f, 1.0f, 3.2f);
 
-                foreach (MeshFilter mf in bridge.GetComponentsInChildren<MeshFilter>())
-                {
-                    if (mf.GetComponent<Collider>() == null) mf.gameObject.AddComponent<MeshCollider>();
-                }
+                // Add smooth walkable BoxCollider deck + entry/exit ramps so CharacterController steps on effortlessly
+                GameObject walkDeck = new GameObject("WalkableBridgeDeck");
+                walkDeck.transform.SetParent(bridgeGroup.transform, false);
+                walkDeck.transform.position = new Vector3(centerWorld.x, bankY + 0.15f, centerWorld.z);
+                walkDeck.transform.rotation = Quaternion.LookRotation(acrossDir, Vector3.up);
+
+                BoxCollider centerCol = walkDeck.AddComponent<BoxCollider>();
+                centerCol.size = new Vector3(3.4f, 0.3f, 11.5f);
+
+                GameObject rampA = new GameObject("RampA");
+                rampA.transform.SetParent(walkDeck.transform, false);
+                rampA.transform.localPosition = new Vector3(0f, -0.35f, 8.0f);
+                rampA.transform.localRotation = Quaternion.Euler(10f, 0f, 0f);
+                BoxCollider rampACol = rampA.AddComponent<BoxCollider>();
+                rampACol.size = new Vector3(3.4f, 0.3f, 5.5f);
+
+                GameObject rampB = new GameObject("RampB");
+                rampB.transform.SetParent(walkDeck.transform, false);
+                rampB.transform.localPosition = new Vector3(0f, -0.35f, -8.0f);
+                rampB.transform.localRotation = Quaternion.Euler(-10f, 0f, 0f);
+                BoxCollider rampBCol = rampB.AddComponent<BoxCollider>();
+                rampBCol.size = new Vector3(3.4f, 0.3f, 5.5f);
             }
         }
 
@@ -435,77 +517,134 @@ namespace MedievalSimulator.EditorTools
             GameObject towerAPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CastleRoot + "/Tower A.prefab");
             GameObject towerBPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CastleRoot + "/Tower B.prefab");
             GameObject wallPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CastleRoot + "/Wall.prefab");
+            GameObject bridgeLargePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CastleRoot + "/Bridge Large.prefab");
             GameObject gatePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(CastleRoot + "/Double Door Frame.prefab");
 
-            // Grand Castle at the elevated center (grounded cleanly, no artificial +Y float)
+            float keepScale = 2.4f;
+            Vector3 keepCenter = center + new Vector3(0f, 0f, 12f);
+
+            // 1. Central Castle Keep
             if (castlePrefab != null)
             {
                 GameObject castle = (GameObject)PrefabUtility.InstantiatePrefab(castlePrefab, cityGroup.transform);
                 castle.name = "KingsCastleKeep";
-                castle.transform.position = center;
+                castle.transform.position = keepCenter;
                 castle.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
-                castle.transform.localScale = Vector3.one * 2.6f;
+                castle.transform.localScale = Vector3.one * keepScale;
                 TerrainGroundingTool.SnapObjectToTerrain(castle, terrain, 0.35f);
                 AddBuildingCollider(castle);
             }
 
-            GameObject spirePrefab = towerBPrefab != null ? towerBPrefab : towerAPrefab;
-            if (spirePrefab != null)
+            // 2. Three tall square Tower B spires rising behind/beside the Keep (matching Image 2 silhouette)
+            if (towerBPrefab != null)
             {
-                for (int i = 0; i < 4; i++)
+                Vector3[] spireOffsets =
                 {
-                    float angle = (i / 4f) * Mathf.PI * 2f + Mathf.PI * 0.25f;
-                    Vector3 spirePos = center + new Vector3(Mathf.Cos(angle) * 16f, 0f, Mathf.Sin(angle) * 16f);
-                    GameObject spire = (GameObject)PrefabUtility.InstantiatePrefab(spirePrefab, cityGroup.transform);
-                    spire.name = "RoyalSpire_" + i;
-                    spire.transform.position = spirePos;
-                    spire.transform.rotation = Quaternion.Euler(0f, -angle * Mathf.Rad2Deg + 90f, 0f);
-                    spire.transform.localScale = Vector3.one * 2.3f;
+                    new Vector3(0f, 0f, 10f),
+                    new Vector3(-11f, 0f, 4f),
+                    new Vector3(11f, 0f, 4f)
+                };
+                for (int i = 0; i < spireOffsets.Length; i++)
+                {
+                    GameObject spire = (GameObject)PrefabUtility.InstantiatePrefab(towerBPrefab, cityGroup.transform);
+                    spire.name = "CastleSquareTower_" + i;
+                    spire.transform.position = keepCenter + spireOffsets[i];
+                    spire.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                    spire.transform.localScale = Vector3.one * (i == 0 ? 2.55f : 2.25f);
                     TerrainGroundingTool.SnapObjectToTerrain(spire, terrain, 0.35f);
                     AddBuildingCollider(spire);
                 }
             }
 
-            // Dense City Districts (2 rings)
-            PlaceCityHouseRing(cityGroup.transform, terrain, center, houseAPrefab, houseBPrefab, 32f, 12, 1.8f);
-            PlaceCityHouseRing(cityGroup.transform, terrain, center, houseAPrefab, houseBPrefab, 52f, 20, 1.9f);
-
-            // Massive Outer Wall (radius 72m, 28 segments, South Gate + East Gate)
-            float wallRadius = 72f;
-            int wallSegments = 28;
-            for (int i = 0; i < wallSegments; i++)
+            // 3. Elevated stone skybridges connecting the Keep to the North & East outer wall towers
+            if (bridgeLargePrefab != null)
             {
-                float angle = (i / (float)wallSegments) * Mathf.PI * 2f;
-                Vector3 pos = center + new Vector3(Mathf.Cos(angle) * wallRadius, 0f, Mathf.Sin(angle) * wallRadius);
-                Quaternion rot = Quaternion.Euler(0f, -angle * Mathf.Rad2Deg + 90f, 0f);
+                float keepTopY = terrain.SampleHeight(keepCenter) + 13.5f;
 
-                if (i == 21 || i == 0)
+                GameObject northBridge = (GameObject)PrefabUtility.InstantiatePrefab(bridgeLargePrefab, cityGroup.transform);
+                northBridge.name = "CastleNorthSkybridge";
+                northBridge.transform.position = keepCenter + new Vector3(0f, 0f, 26f);
+                northBridge.transform.position = new Vector3(northBridge.transform.position.x, keepTopY, northBridge.transform.position.z);
+                northBridge.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+                northBridge.transform.localScale = new Vector3(2.0f, 1.8f, 2.8f);
+
+                GameObject eastBridge = (GameObject)PrefabUtility.InstantiatePrefab(bridgeLargePrefab, cityGroup.transform);
+                eastBridge.name = "CastleEastSkybridge";
+                eastBridge.transform.position = keepCenter + new Vector3(26f, 0f, 0f);
+                eastBridge.transform.position = new Vector3(eastBridge.transform.position.x, keepTopY, eastBridge.transform.position.z);
+                eastBridge.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+                eastBridge.transform.localScale = new Vector3(2.0f, 1.8f, 2.8f);
+            }
+
+            // 4. Dense City Houses filling the decagonal courtyard (with warm alley lighting)
+            PlaceCityHouseRing(cityGroup.transform, terrain, center, houseAPrefab, houseBPrefab, 26f, 10, 1.75f);
+            PlaceCityHouseRing(cityGroup.transform, terrain, center, houseAPrefab, houseBPrefab, 42f, 16, 1.80f);
+            PlaceCityHouseRing(cityGroup.transform, terrain, center, houseAPrefab, houseBPrefab, 56f, 20, 1.85f);
+
+            // 5. Decagonal (10-sided) Outer Fortress Wall with 10 Round Tower A corner towers
+            float wallRadius = 68f;
+            int sides = 10;
+            Vector3[] corners = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float angle = (i / (float)sides) * Mathf.PI * 2f + Mathf.PI * 0.1f;
+                corners[i] = center + new Vector3(Mathf.Cos(angle) * wallRadius, 0f, Mathf.Sin(angle) * wallRadius);
+
+                if (towerAPrefab != null)
+                {
+                    GameObject tower = (GameObject)PrefabUtility.InstantiatePrefab(towerAPrefab, cityGroup.transform);
+                    tower.name = "OuterRoundTower_" + i;
+                    tower.transform.position = corners[i];
+                    tower.transform.rotation = Quaternion.Euler(0f, -angle * Mathf.Rad2Deg + 90f, 0f);
+                    tower.transform.localScale = Vector3.one * 2.15f;
+                    TerrainGroundingTool.SnapObjectToTerrain(tower, terrain, 0.35f);
+                    AddBuildingCollider(tower);
+                }
+            }
+
+            // Connect the 10 towers with Wall segments (leave South Gate & East Gate openings)
+            for (int i = 0; i < sides; i++)
+            {
+                Vector3 a = corners[i];
+                Vector3 b = corners[(i + 1) % sides];
+                Vector3 mid = (a + b) * 0.5f;
+                Vector3 dir = (b - a).normalized;
+                Quaternion wallRot = Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(0f, 90f, 0f);
+
+                // Side 7 faces South (-Z), Side 9 faces East (+X)
+                if (i == 7 || i == 9)
                 {
                     if (gatePrefab != null)
                     {
                         GameObject gate = (GameObject)PrefabUtility.InstantiatePrefab(gatePrefab, cityGroup.transform);
-                        gate.name = i == 21 ? "CitySouthGate" : "CityEastGate";
-                        gate.transform.position = pos;
-                        gate.transform.rotation = rot;
+                        gate.name = i == 7 ? "CitySouthGate" : "CityEastGate";
+                        gate.transform.position = mid;
+                        gate.transform.rotation = wallRot;
                         gate.transform.localScale = Vector3.one * 2.25f;
                         TerrainGroundingTool.SnapObjectToTerrain(gate, terrain, 0.3f);
                     }
-                    CreateAccentLight(cityGroup.transform, "GateLight_" + i, pos + Vector3.up * 6f, new Color(1f, 0.72f, 0.32f), 32f, 3.2f);
+                    CreateAccentLight(cityGroup.transform, "GateLight_" + i, mid + Vector3.up * 6f, new Color(1f, 0.65f, 0.25f), 32f, 3.0f);
                     continue;
                 }
 
-                GameObject segPrefab = (i % 3 == 0 && towerAPrefab != null) ? towerAPrefab : wallPrefab;
-                if (segPrefab == null) continue;
-
-                GameObject seg = (GameObject)PrefabUtility.InstantiatePrefab(segPrefab, cityGroup.transform);
-                seg.transform.position = pos;
-                seg.transform.rotation = rot;
-                seg.transform.localScale = Vector3.one * 2.0f;
-                TerrainGroundingTool.SnapObjectToTerrain(seg, terrain, 0.35f);
-                AddBuildingCollider(seg);
+                if (wallPrefab != null)
+                {
+                    // Place 2 wall segments along each side to span cleanly between towers
+                    for (int s = 0; s < 2; s++)
+                    {
+                        Vector3 segPos = Vector3.Lerp(a, b, s == 0 ? 0.30f : 0.70f);
+                        GameObject seg = (GameObject)PrefabUtility.InstantiatePrefab(wallPrefab, cityGroup.transform);
+                        seg.name = $"OuterWall_{i}_{s}";
+                        seg.transform.position = segPos;
+                        seg.transform.rotation = wallRot;
+                        seg.transform.localScale = new Vector3(2.2f, 2.0f, 2.0f);
+                        TerrainGroundingTool.SnapObjectToTerrain(seg, terrain, 0.35f);
+                        AddBuildingCollider(seg);
+                    }
+                }
             }
 
-            CreateAccentLight(cityGroup.transform, "CastleCrownLight", center + Vector3.up * 16f, new Color(1f, 0.78f, 0.42f), 50f, 3.2f);
+            CreateAccentLight(cityGroup.transform, "CastleCrownLight", keepCenter + Vector3.up * 16f, new Color(1f, 0.70f, 0.32f), 55f, 3.2f);
         }
 
         private static void PlaceCityHouseRing(Transform parent, Terrain terrain, Vector3 center, GameObject houseA, GameObject houseB, float radius, int count, float scale)
@@ -842,7 +981,7 @@ namespace MedievalSimulator.EditorTools
                         EditorUtility.SetDirty(mat);
                     }
 
-                    if (mat.shader.name == "Standard" || mat.shader.name == "Hidden/InternalErrorShader")
+                    if (!mat.shader.name.StartsWith("Universal Render Pipeline/") && !mat.shader.name.StartsWith("Shader Graphs/"))
                     {
                         Texture mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
                         Texture bumpMap = mat.HasProperty("_BumpMap") ? mat.GetTexture("_BumpMap") : null;
